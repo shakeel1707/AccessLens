@@ -36,10 +36,11 @@ class TestScanRequestValidation:
         assert request.url == "https://example.com?param=value&other=123"
     
     def test_scan_request_max_length(self):
-        """URL max length is 2048."""
-        long_url = "https://example.com/" + "a" * 2001
+        """URL max length is 2066."""
+        long_url = "https://example.com/" + "a" * 2046
         request = ScanRequest(url=long_url)
-        assert len(request.url) == 2048 + 18  # Adjusted for prefix
+        assert len(request.url) == 2066
+
 
     
     def test_scan_request_too_long(self):

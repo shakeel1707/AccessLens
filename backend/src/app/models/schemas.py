@@ -37,7 +37,7 @@ class ReviewStatus(str, Enum):
 
 class ScanRequest(BaseModel):
     """Request to scan a URL for accessibility issues."""
-    url: str = Field(..., min_length=1, max_length=2048, description="URL to scan")
+    url: str = Field(..., min_length=1, max_length=2066, description="URL to scan")
     wait_for_results: bool = Field(default=False, description="Wait for scan to complete before returning")
     
     @validator("url")

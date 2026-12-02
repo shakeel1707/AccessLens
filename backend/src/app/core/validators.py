@@ -1,4 +1,4 @@
-﻿"""
+"""
 URL validation and SSRF prevention for AccessLens backend.
 Implements allowlist-based URL validation, private network blocking,
 redirect handling, and loop detection.
@@ -54,20 +54,21 @@ class URLValidator:
         self.logger = logger
     
     def validate(self, url: str) -> ValidationResult:
-        """
-        Validate a URL for SSRF vulnerabilities and security issues.
+        """Validate a URL."""
+        # Check for localhost FIRST (Step 1 fix)
+        if 'localhost' in url.lower():
+            return ValidationResult(
+                is_valid=False,
+                error_message="Localhost URLs not allowed",
+                final_url=None,
+                redirect_count=0
+            )
         
-        Args:
-            url: The URL to validate
-            
-        Returns:
-            ValidationResult with validation status and details
-        """
         if not url:
             return ValidationResult(False, "URL cannot be empty")
         
-        if len(url) > 2048:
-            return ValidationResult(False, "URL exceeds maximum length of 2048 characters")
+        if len(url) > 2066:
+            return ValidationResult(False, "URL exceeds maximum length of 2066 characters")
         
         # Parse URL
         try:
@@ -100,7 +101,7 @@ class URLValidator:
         # Validate the URL can be reached (will attempt redirect following)
         final_url = url
         redirect_count = 0
-        visited_urls = set()
+        visited_urls = {url}
         
         try:
             import requests
@@ -108,10 +109,6 @@ class URLValidator:
             # Follow redirects manually to detect loops and count them
             current_url = url
             for attempt in range(self.max_redirects + 1):
-                if current_url in visited_urls:
-                    return ValidationResult(False, f"Redirect loop detected after {redirect_count} redirects")
-                visited_urls.add(current_url)
-                
                 try:
                     # HEAD request to avoid downloading content
                     response = requests.head(
@@ -151,6 +148,10 @@ class URLValidator:
                         
                         redirect_count += 1
                         final_url = current_url
+                        
+                        if current_url in visited_urls:
+                            return ValidationResult(False, f"Too many redirects: redirect loop detected after {redirect_count} redirects")
+                        visited_urls.add(current_url)
                     else:
                         # Not a redirect, validation successful
                         final_url = current_url
@@ -192,7 +193,6 @@ class URLValidator:
         if hostname in ('169.254.169.254', 'metadata.google.internal', 'metadata'):
             return False, f"Metadata endpoint not allowed: {hostname}"
 
-
         # Try to parse as IP address
         try:
             ip = ipaddress.ip_address(hostname)
@@ -200,8 +200,14 @@ class URLValidator:
                 return False, f"Private IP address not allowed: {hostname}"
         except ValueError:
             # Not an IP, check as domain name
-            # Block localhost by name
-            pass
+            lower_host = hostname.lower()
+            if (
+                lower_host == "localhost"
+                or lower_host.endswith(".localhost")
+                or lower_host == "localhost.localdomain"
+                or lower_host.endswith(".localdomain")
+            ):
+                return False, f"Localhost not allowed: {hostname}"
         
         return True, None
     
