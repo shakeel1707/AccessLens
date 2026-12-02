@@ -1,4 +1,5 @@
 """Scanning router with error handling and retry logic"""
+import copy
 import logging
 import asyncio
 from datetime import datetime
@@ -47,6 +48,7 @@ async def perform_scan(scan_id: str, url: str, user_id: str, db_client, config):
                 scan.updated_at = datetime.utcnow().isoformat()
                 scans_repo.update(scan)
                 logger.info(f"Scan {scan_id} in_progress (attempt {attempt + 1}/{max_retries + 1})")
+
             
             # Get scanner instance
             scanner = await get_scanner()
@@ -95,10 +97,11 @@ async def perform_scan(scan_id: str, url: str, user_id: str, db_client, config):
             # Update scan status to completed
             scan = _get_scan_by_id_sync(scan_id, db_client, config)
             if scan:
-                scan.status = ScanStatus.COMPLETED
-                scan.finding_count = len(sorted_findings)
-                scan.updated_at = datetime.utcnow().isoformat()
-                scans_repo.update(scan)
+                scan_completed = copy.copy(scan)
+                scan_completed.status = ScanStatus.COMPLETED
+                scan_completed.finding_count = len(sorted_findings)
+                scan_completed.updated_at = datetime.utcnow().isoformat()
+                scans_repo.update(scan_completed)
                 logger.info(f"Scan {scan_id} completed successfully with {len(sorted_findings)} findings")
             
             return  # Success - exit retry loop
@@ -107,7 +110,6 @@ async def perform_scan(scan_id: str, url: str, user_id: str, db_client, config):
             logger.warning(f"Scan {scan_id} timeout (attempt {attempt + 1}/{max_retries + 1}): {str(e)}")
             error_msg = f"TimeoutError: Scan timed out after {config.SCAN_TIMEOUT_SECONDS}s"
 
-            
             if attempt < max_retries:
                 delay = base_delay * (2 ** attempt)  # Exponential backoff: 1s, 2s
                 logger.info(f"Retrying scan {scan_id} in {delay}s...")
@@ -138,10 +140,11 @@ def _mark_scan_failed(scan_id: str, db_client, config, error_message: str):
         scans_repo = ScansRepository(db_client, config)
         scan = scans_repo.get(scan_id)
         if scan:
-            scan.status = ScanStatus.FAILED
-            scan.error_message = error_message
-            scan.updated_at = datetime.utcnow().isoformat()
-            scans_repo.update(scan)
+            scan_failed = copy.copy(scan)
+            scan_failed.status = ScanStatus.FAILED
+            scan_failed.error_message = error_message
+            scan_failed.updated_at = datetime.utcnow().isoformat()
+            scans_repo.update(scan_failed)
             logger.info(f"Scan {scan_id} marked as failed: {error_message}")
     except Exception as update_error:
         logger.error(f"Failed to update scan status for {scan_id}: {str(update_error)}")
